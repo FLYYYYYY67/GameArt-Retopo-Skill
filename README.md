@@ -4,7 +4,7 @@
 
 A Codex skill for artists building real-time meshes. Start with the camera, animation and performance constraints. Decide where geometry pays off, then check the exported mesh before baking.
 
-A rifle seen through a sight, the same rifle on another player, and a dropped pickup can have very different silhouette requirements. The skill compares those uses before proposing a shared mesh or separate versions. It has **no default triangle budget**.
+Supports high-to-low retopology, low-poly modeling and optimization, LOD planning, and UV and baking checks. Mesh variants and triangle budgets are based on project requirements, with no fixed polygon count or reduction ratio.
 
 ## Try it
 
