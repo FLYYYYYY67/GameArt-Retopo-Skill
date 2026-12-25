@@ -1,0 +1,4 @@
+interface:
+  display_name: "低模拓扑与项目预算"
+  short_description: "按项目镜头、平台和模型用途规划低模布线与面数，按需检查 LOD、UV 和烘焙"
+  default_prompt: "用 $retopo-for-baking 根据当前项目的镜头、平台和模型用途决定拓扑与面数，说明依据并验证结果。"
