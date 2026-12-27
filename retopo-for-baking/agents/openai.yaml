@@ -1,4 +1,4 @@
 interface:
-  display_name: "低模拓扑与项目预算"
-  short_description: "按项目镜头、平台和模型用途规划低模布线与面数，按需检查 LOD、UV 和烘焙"
-  default_prompt: "用 $retopo-for-baking 根据当前项目的镜头、平台和模型用途决定拓扑与面数，说明依据并验证结果。"
+  display_name: "游戏美术低模拓扑"
+  short_description: "分析 FBX 与 OBJ，自动生成静态低模候选，按项目预算检查轮廓、布线与导出结果"
+  default_prompt: "用 $retopo-for-baking 分析当前模型和镜头，按制作要求生成静态低模候选并回读检查，说明实际面数和未测项。"

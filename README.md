@@ -14,7 +14,26 @@ Download the repository ZIP and extract it. Copy the inner [retopo-for-baking](r
 
 > Use $retopo-for-baking to review this creature's jaw during an open-mouth pose. Check teeth, lip loops and UV seams. Report which issues require geometry changes.
 
-The workflow notes are in Chinese. You can request a response in your preferred language. Mesh edits and baking require access to compatible tools and source files. This release provides instructions and an optional FBX inspector. It does not include an automatic remeshing engine or a Blender add-on.
+## V2 development preview · static mesh generation
+
+Use Blender 4.3.2 on trusted FBX or OBJ inputs. Copy the entire skill folder, including its Python modules. No extra add-on is required.
+
+> Use $retopo-for-baking to make a static game mesh from prop.fbx with a whole-file cap of 2,000 triangles. Lock Trigger. Export the mesh and show the wireframe, silhouette differences and FBX readback.
+
+From the repository root, use new output directories. The example budget and name refer to the test asset only.
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_check" --analyze
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger"
+```
+
+Analysis writes source views and object statistics. Generation allocates the budget across objects, simplifies geometry, retries failed checks within limits, then writes `low.blend`, `low.fbx`, comparison images and reports. Read `report.json` after FBX reimport. A `candidate` passed the configured checks only. A `review` result requires intervention. The distance and silhouette checks are informational unless given project thresholds.
+
+Use `--weight "Jaw=1.3"` to increase a part's share, `--auto-rings` to rebuild eligible regular circular sections, or `--rings "Bore"` to require this for a named object. Eligible meshes have aligned quad strips in local XY planes, no UVs or vertex colors and at most one material. Other surfaces use weighted edge collapse. The tool flattens hierarchies and rejects detected rigs and animation. Check shading, UVs, materials and actual gameplay views separately. Animation edge flow, unwrapping and baking remain manual.
+
+[Reproduce the demo](examples/README.md) · [Detailed workflow in Chinese](retopo-for-baking/references/automatic.md)
+
+![Wireframe of the generated static creature fixture](examples/beast-wire.png)
 
 ## What to inspect
 

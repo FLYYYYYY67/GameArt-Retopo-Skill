@@ -28,7 +28,26 @@
 - [分类布线](retopo-for-baking/references/asset-types.md) 涵盖硬表面、有机物、生物、人物和混合资产。
 - [UV 与试烘](retopo-for-baking/references/bake.md) 帮助区分轮廓缺失、投射串面、切线差异和显示问题。
 
-当前版本提供 Codex 工作流和可选检查脚本。实际制作依赖可用的建模与烘焙工具及源文件。没有内置一键自动重拓算法，也无需安装 Blender 插件。
+## V2 开发预览 · 自动生成静态低模
+
+需要 Blender 4.3.2 和可信的静态 FBX 或 OBJ。无需另外安装插件。将整个 Skill 文件夹一起复制，保留脚本之间的相对位置。
+
+> 用 $retopo-for-baking 分析 prop.fbx，按整件 2,000 三角面的上限生成静态道具低模。锁定 Trigger，导出 FBX 和 Blender 文件，给我看线框、四视图轮廓差异和回读结果。
+
+在仓库根目录可直接运行。以下面数和名称只用于示例。每次使用新的输出目录。
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_check" --analyze
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger"
+```
+
+分析模式会生成源模型四视图和零件统计。制作模式会按零件分配预算，支持特征加权简化、规则圆截面重建、误差超限重试和候选回退。打开 `report.md` 查看图片和数据。检查 `report.json` 的 `status`，`candidate` 仅表示通过已配置的自动检查，`review` 需要继续处理。未指定门槛时只报告偏差。
+
+[自动制作参数与验收规则](retopo-for-baking/references/automatic.md) · [可复现的测试案例](examples/README.md)
+
+![程序生成的静态兽头测试件，角与牙齿保留截面环线](examples/beast-wire.png)
+
+普通曲面采用边折叠，规则截面可重建四边面带。当前自动流程不生成动画级眼口或关节布线，不处理绑定、UV 重展和烘焙。已有材质、UV、法线与层级需单独检查。使用新目录并始终保留原工程。
 
 ## 可选的 Blender 检查
 
