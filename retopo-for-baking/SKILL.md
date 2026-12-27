@@ -19,7 +19,7 @@ description: Game art retopology, static FBX/OBJ high-to-low mesh generation wit
 
 ## 使用 Blender 自动制作静态低模
 
-遇到 FBX、OBJ 自动拓扑、低模生成、减面、局部零件优化或只做源模型检查时，先读 [自动制作与验收](references/automatic.md)。用 [retopo.py](scripts/retopo.py) 的 `--analyze` 获取零件名、统计与源模型四视图。只要计划时停在分析。制作时用 `--max-tris` 指定整件上限，按需求锁定对象、设置权重、重建规则圆截面。每次使用新目录，保留原始工程。
+遇到 FBX、OBJ 自动拓扑、低模生成、减面、局部零件优化或只做源模型检查时，先读 [自动制作与验收](references/automatic.md)。用 [retopo.py](scripts/retopo.py) 的 `--analyze` 获取零件名、统计与源模型四视图。只要计划时停在分析。制作时用 `--max-tris` 指定整件上限，按需求锁定对象、设置权重、重建规则圆截面。对单件可用 `--protect` 标注局部顶点保护球，按实际模型计算坐标，标明区域选择依据并对照同预算的均衡版。用户需要静态四边面重建且允许丢弃 UV 和材质时，用 `--mode quad` 试做闭合单件，核实眼口等细节。每次使用新目录，保留原始工程。
 
 检查回读报告的 `status`、实际三角面和各件误差，打开对比、线框与热图核实。只将 `candidate` 称为通过已配置自动检查的候选。`review` 列出失败项，按问题返工或报告限制。自动流程限静态网格。不可对绑定、表情或需保留逐点对应的模型运行简化，不可将普通边折叠称为动画级重拓。无法运行 Blender 时说明阻碍和未测项。
 

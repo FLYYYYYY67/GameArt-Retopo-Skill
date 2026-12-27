@@ -6,6 +6,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 
 def boundary_count(bm):
@@ -323,7 +324,37 @@ def rebuild(obj, layout, target):
     obj.data = mesh
 
 
-def simplify(obj, target, planar, refine):
+def focus_vertices(obj, zones):
+    """Normalized world-aligned coordinates relative to the object's longest extent."""
+    if not zones:
+        return {}
+    points = world(obj)
+    lo = Vector(min(v[i] for v in points) for i in range(3))
+    hi = Vector(max(v[i] for v in points) for i in range(3))
+    center = (lo + hi) * 0.5
+    span = max(hi - lo)
+    keep = {}
+    for x, y, z, r in zones:
+        target = center + Vector((x, y, z)) * span
+        group = {i: v for i, v in enumerate(points) if (v - target).length <= r * span}
+        if not group:
+            raise ValueError(f"Protection sphere {(x, y, z, r)} contains no vertices")
+        keep.update(group)
+    return keep
+
+
+def check_focus(source, low, zones):
+    locked = focus_vertices(source, zones)
+    index = KDTree(len(low.data.vertices))
+    for i, v in enumerate(world(low)):
+        index.insert(v, i)
+    index.balance()
+    eps = max(1e-7, math.hypot(*source.dimensions) * 1e-5)
+    missed = sum(index.find(v)[2] > eps for v in locked.values())
+    return {"count": len(locked), "missing": missed}
+
+
+def simplify(obj, target, planar, refine, feature_factor, zones):
     """Dissolve flat interiors first. Penalize collapses near creases and borders."""
     if planar:
         bm = bmesh.new()
@@ -363,19 +394,23 @@ def simplify(obj, target, planar, refine):
             for v in obj.data.vertices
             if any((matrix @ v.co - p).length <= radius for p in peaks)
         )
-    if keep:
+    protected = focus_vertices(obj, zones)
+    if keep or protected:
         group = obj.vertex_groups.new(name="RetopoFeatures")
         group_name = group.name
-        group.add(list(keep), 0.8, "REPLACE")
+        if keep:
+            group.add(list(keep), 0.8, "REPLACE")
+        if protected:
+            group.add(list(protected), 1.0, "REPLACE")
     mod = obj.modifiers.new("Simplify", "DECIMATE")
     mod.ratio = target / count
-    if keep:
+    if keep or protected:
         mod.vertex_group = group.name
         mod.invert_vertex_group = True
-        mod.vertex_group_factor = 10.0
+        mod.vertex_group_factor = feature_factor
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    if keep and group_name in obj.vertex_groups:
+    if (keep or protected) and group_name in obj.vertex_groups:
         obj.vertex_groups.remove(obj.vertex_groups[group_name])
 
 

@@ -106,6 +106,37 @@ def suite(tmp):
             assert data["parts"]["Bore"]["boundary_edges"] == 0
         if name == "beast":
             assert data["parts"]["FangL"]["method"] == "rings"
+    quad = job(
+        "quadriflow", "rock.fbx", "--mode", "quad", "--max-tris", 1800, "--quad-seed", 1
+    )
+    q = quad["parts"]["Rock"]
+    assert q["method"] == "quadriflow" and 0 < q["quads"] * 2 == quad["after"]
+    assert quad["status"] == "review" or quad["after"] <= 1800
+    assert "single mesh" in job(
+        "mixed", "prop.fbx", "--max-tris", 1800, "--mode", "quad", ok=False
+    )
+    protected = job(
+        "focus",
+        "rock.fbx",
+        "--max-tris",
+        1000,
+        "--feature-factor",
+        0.0001,
+        "--protect",
+        0,
+        0,
+        0.31,
+        0.1,
+    )
+    assert protected["feature_factor"] == 0.0001
+    result = protected["parts"]["Rock"]["protected"]
+    assert result["count"] > 0 and result["missing"] == 0
+    assert "no vertices" in job(
+        "outside", "rock.fbx", "--max-tris", 700, "--protect", 10, 10, 10, 0.1, ok=False
+    )
+    assert "feature-factor" in job(
+        "badfactor", "rock.fbx", "--max-tris", 700, "--feature-factor", "nan", ok=False
+    )
     assert job("rigplan", "joint.fbx", "--analyze")["issues"]
     assert "rig" in job("rig", "joint.fbx", "--max-tris", 500, ok=False).lower()
     assert "Missing" in job(

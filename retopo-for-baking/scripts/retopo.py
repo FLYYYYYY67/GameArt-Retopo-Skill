@@ -11,6 +11,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from preview import sheets
 from topology import (
+    check_focus,
     distance,
     distribute,
     lock_matches,
@@ -30,13 +31,23 @@ def options():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--analyze", action="store_true")
     action.add_argument("--max-tris", type=int)
-    parser.add_argument("--mode", choices=["game", "fast"], default="game")
+    parser.add_argument("--mode", choices=["game", "fast", "quad"], default="game")
     parser.add_argument("--lock", action="append", default=[], metavar="OBJECT")
     parser.add_argument("--auto-rings", action="store_true")
     parser.add_argument("--rings", action="append", default=[], metavar="OBJECT")
     parser.add_argument(
         "--weight", action="append", default=[], metavar="OBJECT=NUMBER"
     )
+    parser.add_argument(
+        "--protect",
+        type=float,
+        nargs=4,
+        metavar=("X", "Y", "Z", "R"),
+        action="append",
+        default=[],
+    )
+    parser.add_argument("--quad-seed", type=int, default=0)
+    parser.add_argument("--feature-factor", type=float, default=10.0)
     parser.add_argument("--max-distance", type=float)
     parser.add_argument("--max-mask-error", type=float)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -48,6 +59,14 @@ def options():
         raise ValueError("Run in background on one trusted FBX or OBJ")
     if args.max_tris is not None and args.max_tris < 1:
         raise ValueError("Positive --max-tris required")
+    if any(not all(map(math.isfinite, zone)) or zone[3] <= 0 for zone in args.protect):
+        raise ValueError("Invalid --protect sphere")
+    if not 0 <= args.quad_seed <= 1000000 or (args.quad_seed and args.mode != "quad"):
+        raise ValueError(
+            "--quad-seed requires quad mode and a seed between 0 and 1000000"
+        )
+    if not 0 <= args.feature_factor <= 1000:
+        raise ValueError("--feature-factor must be between 0 and 1000")
     if args.max_distance is not None and not (0 <= args.max_distance < math.inf):
         raise ValueError("Invalid distance")
     if args.max_mask_error is not None and not (0 <= args.max_mask_error <= 1):
@@ -124,6 +143,12 @@ def write_report(args, data):
             for k, v in data["source"].items()
         ]
         rows += ["", "![输入四视图](source.png)"]
+    if args.mode == "quad" and not args.analyze:
+        part = next(iter(data["parts"].values()))
+        rows += [
+            "",
+            f"QuadriFlow 静态重建 · {part['quads']} 个四边面。未保留原 UV 和材质，不代表动画布线通过。",
+        ]
     rows += ["", "## 待复核项", ""] + [
         f"- {s}" for s in data["issues"] or ["没有触发已配置的自动检查项。"]
     ]
@@ -137,6 +162,45 @@ def write_report(args, data):
 
 def plan(args, source, stats):
     sizes = {k: v["triangles"] for k, v in stats.items()}
+    if args.protect and (
+        len(source) != 1
+        or args.rings
+        or args.lock
+        or args.auto_rings
+        or args.mode == "quad"
+        or args.max_tris >= sum(sizes.values())
+    ):
+        raise ValueError(
+            "--protect requires single-object edge collapse with a reduced budget"
+        )
+    if args.mode == "quad":
+        if (
+            len(source) != 1
+            or args.rings
+            or args.auto_rings
+            or args.weight
+            or args.lock
+            or args.feature_factor != 10
+        ):
+            raise ValueError(
+                "Quad mode takes a single mesh without simplification options"
+            )
+        item = next(iter(stats.values()))
+        if item["components"] != 1 or any(
+            item[k]
+            for k in (
+                "boundary_edges",
+                "nonmanifold_vertices",
+                "bad_edges",
+                "zero_area",
+                "intersection_pairs",
+            )
+        ):
+            raise ValueError("Quad mode requires a closed, connected, clean surface")
+        if not 12 <= args.max_tris < item["triangles"]:
+            raise ValueError(
+                "Quad budget must allow at least six faces and reduce the input"
+            )
     priorities = {}
     for item in args.weight:
         key, value = item.rsplit("=", 1)
@@ -197,7 +261,7 @@ def defects(key, src, dst, args):
     return issues
 
 
-def build(args, source, stats, targets, layouts, refine):
+def build(args, source, stats, targets, layouts, refine, attempt):
     meshes, parts, issues = {}, {}, []
     for key, original in source.items():
         tmp = original.copy()
@@ -206,15 +270,44 @@ def build(args, source, stats, targets, layouts, refine):
         meshes[key] = tmp
         method = "locked" if key in args.lock else "unchanged"
         if method != "locked" and targets[key] < stats[key]["triangles"]:
-            if key in layouts:
+            if args.mode == "quad":
+                method = "quadriflow"
+                bpy.ops.object.select_all(action="DESELECT")
+                tmp.select_set(True)
+                bpy.context.view_layer.objects.active = tmp
+                result = bpy.ops.object.quadriflow_remesh(
+                    use_mesh_symmetry=False,
+                    target_faces=targets[key] // 2,
+                    seed=args.quad_seed + attempt - 1,
+                    preserve_attributes=False,
+                )
+                if (
+                    "FINISHED" not in result
+                    or not tmp.data.polygons
+                    or any(len(f.vertices) != 4 for f in tmp.data.polygons)
+                ):
+                    raise RuntimeError("QuadriFlow failed to produce an all-quad mesh")
+                tmp.data.materials.clear()
+            elif key in layouts:
                 method = "rings"
                 old = tmp.data
                 rebuild(tmp, layouts[key], targets[key])
                 bpy.data.meshes.remove(old)
             else:
-                planar = args.mode == "game" and stats[key]["flat_fraction"] > 0.15
+                planar = (
+                    not args.protect
+                    and args.mode == "game"
+                    and stats[key]["flat_fraction"] > 0.15
+                )
                 method = "planar+collapse" if planar else "collapse"
-                simplify(tmp, targets[key], planar, refine.get(key, []))
+                simplify(
+                    tmp,
+                    targets[key],
+                    planar,
+                    refine.get(key, []),
+                    args.feature_factor,
+                    args.protect,
+                )
         bpy.context.view_layer.update()
         part = topology(tmp)
         part.update(
@@ -241,7 +334,9 @@ def choose(args, source, data):
     refine = {}
     for attempt in range(1, 3 if args.mode == "fast" else 4):
         targets = distribute(budget, sizes, weights, floors)
-        meshes, parts, issues = build(args, source, stats, targets, layouts, refine)
+        meshes, parts, issues = build(
+            args, source, stats, targets, layouts, refine, attempt
+        )
         total = sum(x["triangles"] for x in parts.values())
         if total > args.max_tris:
             issues.append("triangle budget exceeded")
@@ -267,6 +362,9 @@ def choose(args, source, data):
         data["attempts"].append(
             {
                 "round": attempt,
+                "quad_seed": args.quad_seed + attempt - 1
+                if args.mode == "quad"
+                else None,
                 "targets": targets,
                 "triangles": total,
                 "relative_errors": errors,
@@ -298,7 +396,7 @@ def choose(args, source, data):
                     or "silhouette check failed" in issues
                 )
             }
-            if len(parts) == 1 and not refine:
+            if len(parts) == 1 and not refine and args.mode != "quad":
                 break
             for k, e in errors.items():
                 weights[k] *= 1 + e / max(1e-12, max(errors.values()))
@@ -359,6 +457,8 @@ def main():
         "attempts": [],
         "blender": bpy.app.version_string,
         "mode": args.mode,
+        "feature_factor": args.feature_factor,
+        "protection_spheres": args.protect,
         "limit": args.max_tris,
         "max_distance": args.max_distance,
         "max_mask_error": args.max_mask_error,
@@ -421,6 +521,12 @@ def main():
             method=parts[k]["method"],
             allocation=parts[k]["allocation"],
         )
+        if args.protect:
+            actual["protected"] = check_focus(source[k], o, args.protect)
+            if actual["protected"]["missing"]:
+                issues.append(f"{k}: protected positions missing")
+        if args.mode == "quad" and actual["quads"] * 2 != actual["triangles"]:
+            issues.append(f"{k}: non-quad faces on readback")
         if k in args.lock:
             actual["lock_verified"] = lock_matches(source[k], o)
             if not actual["lock_verified"]:

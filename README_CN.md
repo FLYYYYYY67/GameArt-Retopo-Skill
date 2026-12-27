@@ -4,6 +4,12 @@
 
 适用于游戏资产的高模重拓、低模制作与优化、LOD 规划，以及 UV 和烘焙检查。根据项目需求制定网格版本和三角面预算，不设固定面数或减面比例。
 
+![狮首原模型、低模及线框对照](examples/lion-comparison.webp)
+
+[下载离线三维对照页](examples/Sculpture-Lab.html) · [实测结果与复现步骤](examples/README.md)
+
+将 HTML 保存到本地后用浏览器打开。拖动任一模型同步旋转，切到五官特写，比较均衡减面、五官保护和四边面重拓。狮首和胸像来自 [Poly Haven](https://polyhaven.com/license)，按 CC0 使用。五官区域手动圈定。测试仅覆盖静态几何。
+
 ## 安装与使用
 
 1. 下载仓库 ZIP 并解压，找到直接包含 [SKILL.md](retopo-for-baking/SKILL.md) 的 `retopo-for-baking` 文件夹。
@@ -45,9 +51,9 @@ blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-f
 
 [自动制作参数与验收规则](retopo-for-baking/references/automatic.md) · [可复现的测试案例](examples/README.md)
 
-![程序生成的静态兽头测试件，角与牙齿保留截面环线](examples/beast-wire.png)
+![相同面数下的五官细节](examples/details.webp)
 
-普通曲面采用边折叠，规则截面可重建四边面带。当前自动流程不生成动画级眼口或关节布线，不处理绑定、UV 重展和烘焙。已有材质、UV、法线与层级需单独检查。使用新目录并始终保留原工程。
+普通曲面默认采用边折叠。单件可用 `--protect` 保护局部顶点，闭合静态网格可用 `--mode quad` 重建四边面。后者不保留原 UV 和材质。当前自动流程不生成动画级眼口或关节布线，不处理绑定、UV 重展和烘焙。已有材质、UV、法线与层级需单独检查。使用新目录并始终保留原工程。
 
 ## 可选的 Blender 检查
 
