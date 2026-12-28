@@ -6,11 +6,11 @@ A Codex skill for artists building real-time meshes. Start with the camera, anim
 
 Supports high-to-low retopology, low-poly modeling and optimization, LOD planning, and UV and baking checks. Mesh variants and triangle budgets are based on project requirements, with no fixed polygon count or reduction ratio.
 
-![Lion head, original mesh, low mesh and wireframe](examples/lion-comparison.webp)
+![Lion Head, guided quad cage and verified loops](examples/guided-lion.webp)
 
-[Explore the sculpture comparison](examples/Sculpture-Lab.html) · [Results and reproduction steps](examples/README.md)
+[Offline 3D viewer](examples/Sculpture-Lab.html) · [Results and reproduction steps](examples/README.md)
 
-Download the HTML and open it locally to rotate the meshes together. Compare balanced reduction, protected facial details and QuadriFlow. The viewer embeds the geometry and requires no external resources. The statues come from [Poly Haven](https://polyhaven.com/license) under CC0. We manually selected the regions to protect. The tests cover static geometry only.
+Download the HTML and open it in a browser. Select **五官特写** to inspect the face, then **同预算对照** to put the baseline on the left. Rotate the three meshes together. Gold lines show actual edges after FBX reimport. The two [Poly Haven](https://polyhaven.com/license) sculptures are CC0.
 
 ## Try it
 
@@ -22,24 +22,38 @@ Download the repository ZIP and extract it. Copy the inner [retopo-for-baking](r
 
 ## V2 development preview · static mesh generation
 
-Use Blender 4.3.2 on trusted FBX or OBJ inputs. Copy the entire skill folder, including its Python modules. No extra add-on is required.
+Use Blender 4.3.2 on trusted FBX or OBJ inputs. Copy the entire skill folder, including `scripts` and `templates`. No extra add-on is required.
 
 > Use $retopo-for-baking to make a static game mesh from prop.fbx with a whole-file cap of 2,000 triangles. Lock Trigger. Export the mesh and show the wireframe, silhouette differences and FBX readback.
+
+> Use $retopo-for-baking to check the facial guides on this frontal sculpture. Compare adaptive reduction and guided quads within the project budget. The quad trial may discard the original UVs and materials. Include an offline viewer.
 
 From the repository root, use new output directories. The example budget and name refer to the test asset only.
 
 ```sh
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_check" --analyze
-blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger"
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger" --viewer
 ```
 
 Analysis writes source views and object statistics. Generation allocates the budget across objects, simplifies geometry, retries failed checks within limits, then writes `low.blend`, `low.fbx`, comparison images and reports. Read `report.json` after FBX reimport. A `candidate` passed the configured checks only. A `review` result requires intervention. The distance and silhouette checks are informational unless given project thresholds.
 
-Use `--weight "Jaw=1.3"` to increase a part's share, `--auto-rings` to rebuild eligible regular circular sections, or `--rings "Bore"` to require this for a named object. Eligible meshes have aligned quad strips in local XY planes, no UVs or vertex colors and at most one material. Unprotected surfaces use weighted edge collapse by default. For a single closed static object, `--mode quad` requests a new quad mesh and discards the source UVs and materials. Use `--protect X Y Z R` in collapse mode to mark a region relative to the bounding box center and longest side. The tool flattens hierarchies and rejects detected rigs and animation. Check shading, UVs, materials and actual gameplay views separately. Animation edge flow, unwrapping and baking remain manual.
+| Goal | Options | Check |
+| --- | --- | --- |
+| Quick preview | `--mode fast` | Skips planar cleanup and keeps export checks. |
+| Adaptive collapse | `--mode adaptive` | Compares three crease weights at the same triangle cap. |
+| Facial protection | `--analyze --portrait`, then `--portrait --max-tris N` | Inspect `guides.png` on a single upright sculpture facing −Y with Z up. Check protected positions after export. |
+| Edit one region | `--local X Y Z R` | Keeps exterior and crossing faces. Checks vertex positions, face order, material indices and UV corners. |
+| Bilateral symmetry | `--symmetry X` | Requires reflection through the local origin and verifies vertex and face pairs. A mirror retry may overlap UVs. |
+| Static quad cage | `--mode quad` or `--mode guided --portrait` | Requires a single closed connected surface. Guided mode checks complete quad strips and saves named loop groups in the Blender file. |
+| Interactive inspection | `--viewer` | Open `review.html` locally. The file embeds geometry. Share only within the source asset license. |
+
+Use `--weight "Jaw=1.3"` to increase a part's share. Use `--auto-rings` for eligible circular sections or `--rings "Bore"` for a named object. On a single object, `--protect X Y Z R` protects vertex positions during collapse. For manual quad guides use `--mode guided --guide X Y Z R`. Sphere coordinates are relative to the world bounding box center and normalized by its longest side.
+
+![Balanced simplification and automatic vertex protection at equal triangle counts](examples/auto-detail.webp)
+
+Quad reconstruction discards UVs, materials and vertex correspondence. Portrait detection uses frontal geometry and can misidentify features. Check the guide overlay before committing to a run. The tool flattens hierarchies and rejects detected rigs and animation during generation. Verify animation edge flow, shading, UVs, baking and gameplay views separately.
 
 [Reproduce the demo](examples/README.md) · [Detailed workflow in Chinese](retopo-for-baking/references/automatic.md)
-
-![Eye, nose and lip detail at equal triangle budgets](examples/details.webp)
 
 ## What to inspect
 

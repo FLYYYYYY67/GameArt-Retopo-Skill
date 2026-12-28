@@ -4,11 +4,11 @@
 
 适用于游戏资产的高模重拓、低模制作与优化、LOD 规划，以及 UV 和烘焙检查。根据项目需求制定网格版本和三角面预算，不设固定面数或减面比例。
 
-![狮首原模型、低模及线框对照](examples/lion-comparison.webp)
+![狮首原模型、四边面重建和闭合环线](examples/guided-lion.webp)
 
-[下载离线三维对照页](examples/Sculpture-Lab.html) · [实测结果与复现步骤](examples/README.md)
+[打开离线三维对照文件](examples/Sculpture-Lab.html) · [实测结果与复现步骤](examples/README.md)
 
-将 HTML 保存到本地后用浏览器打开。拖动任一模型同步旋转，切到五官特写，比较均衡减面、五官保护和四边面重拓。狮首和胸像来自 [Poly Haven](https://polyhaven.com/license)，按 CC0 使用。五官区域手动圈定。测试仅覆盖静态几何。
+下载 HTML 后用浏览器打开，选择“五官特写”和“同预算对照”。三个视窗同步旋转，金色线条来自 FBX 回读后的真实网格边。可以切换均衡减面、手动保护、自动保护、普通四边面和引导四边面。两件雕塑来自 [Poly Haven](https://polyhaven.com/license)，按 CC0 使用。
 
 ## 安装与使用
 
@@ -36,24 +36,38 @@
 
 ## V2 开发预览 · 自动生成静态低模
 
-需要 Blender 4.3.2 和可信的静态 FBX 或 OBJ。无需另外安装插件。将整个 Skill 文件夹一起复制，保留脚本之间的相对位置。
+在 Blender 4.3.2 上用可信的静态 FBX、OBJ 测试。无需另装插件。复制整个 Skill，保留 `scripts` 和 `templates`。
 
 > 用 $retopo-for-baking 分析 prop.fbx，按整件 2,000 三角面的上限生成静态道具低模。锁定 Trigger，导出 FBX 和 Blender 文件，给我看线框、四视图轮廓差异和回读结果。
+
+> 用 $retopo-for-baking 检查正面头像的五官定位。确认区域准确后，在项目预算内分别试做自动保护和引导式四边面，给我能旋转的离线对照页。四边面试作可舍弃原 UV 和材质。
 
 在仓库根目录可直接运行。以下面数和名称只用于示例。每次使用新的输出目录。
 
 ```sh
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_check" --analyze
-blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger"
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P retopo-for-baking/scripts/retopo.py -- "prop.fbx" --out "prop_v01" --max-tris 2000 --lock "Trigger" --viewer
 ```
 
 分析模式会生成源模型四视图和零件统计。制作模式会按零件分配预算，支持特征加权简化、规则圆截面重建、误差超限重试和候选回退。打开 `report.md` 查看图片和数据。检查 `report.json` 的 `status`，`candidate` 仅表示通过已配置的自动检查，`review` 需要继续处理。未指定门槛时只报告偏差。
 
 [自动制作参数与验收规则](retopo-for-baking/references/automatic.md) · [可复现的测试案例](examples/README.md)
 
-![相同面数下的五官细节](examples/details.webp)
+| 目的 | 用法 | 核对要点 |
+| --- | --- | --- |
+| 快速看形 | `--mode fast` | 保留 FBX 回读与检查图 |
+| 曲面减面 | `--mode adaptive` | 在同一预算下比较三轮锐边权重和几何误差 |
+| 保住五官细节 | `--analyze --portrait`，检查后用 `--portrait --max-tris N` | 正面朝 −Y，Z 向上。查看定位图和保护点缺失数 |
+| 只改局部 | `--local X Y Z R` | 核对球外和跨界面的连接、点位、材质槽与 UV |
+| 对称物件 | `--symmetry X` | 仅对有镜像关系的输入启用，沿局部轴验证位置和面连接 |
+| 静态四边面 | `--mode quad` 或 `--mode guided --portrait` | 单一闭合连通网格。引导版检查每圈面连接，保留可选的环线顶点组 |
+| 离线检查 | `--viewer` | 在浏览器打开输出目录里的 `review.html`。内嵌真实几何，请按原模型授权范围分享 |
 
-普通曲面默认采用边折叠。单件可用 `--protect` 保护局部顶点，闭合静态网格可用 `--mode quad` 重建四边面。后者不保留原 UV 和材质。当前自动流程不生成动画级眼口或关节布线，不处理绑定、UV 重展和烘焙。已有材质、UV、法线与层级需单独检查。使用新目录并始终保留原工程。
+![均衡减面与自动五官保护](examples/auto-detail.webp)
+
+保留细节时用 `--protect` 手动保护球内点位。需要在其他部位引导四边面时用 `--mode guided --guide X Y Z R`。所有球的坐标相对于世界包围盒中心，按最长边归一化。
+
+四边面重建会丢弃原 UV、材质与逐点对应。正面定位依赖几何启发式，闭合边环不能保证表情和关节变形。自动流程限静态网格。绑定、UV 重展、烘焙和引擎表现需单独验证。
 
 ## 可选的 Blender 检查
 
