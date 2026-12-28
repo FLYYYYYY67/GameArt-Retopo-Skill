@@ -1,7 +1,6 @@
 """Build and verify static game mesh candidates in headless Blender."""
 
 import argparse
-import json
 import math
 import sys
 from pathlib import Path
@@ -9,11 +8,24 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from constraints import (
+    exterior,
+    exterior_check,
+    guide_error,
+    rebuild_symmetry,
+    restore_exterior,
+    symmetry_check,
+)
+from fitting import RemeshFailure, quadriflow
+from guides import draw_guides, portrait
+from patches import bands_verified, quad_quality
 from preview import sheets
+from reporting import write_report
 from topology import (
     check_focus,
     distance,
     distribute,
+    focus_vertices,
     lock_matches,
     rebuild,
     recommend,
@@ -22,6 +34,7 @@ from topology import (
     topology,
     world,
 )
+from viewer import write_viewer
 
 
 def options():
@@ -30,24 +43,42 @@ def options():
     parser.add_argument("--out", type=Path, required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--analyze", action="store_true")
+    parser.add_argument(
+        "--viewer",
+        action="store_true",
+        help="Embed geometry in an offline local review.html",
+    )
     action.add_argument("--max-tris", type=int)
-    parser.add_argument("--mode", choices=["game", "fast", "quad"], default="game")
+    parser.add_argument(
+        "--mode", choices=["game", "fast", "quad", "adaptive", "guided"]
+    )
     parser.add_argument("--lock", action="append", default=[], metavar="OBJECT")
     parser.add_argument("--auto-rings", action="store_true")
     parser.add_argument("--rings", action="append", default=[], metavar="OBJECT")
     parser.add_argument(
         "--weight", action="append", default=[], metavar="OBJECT=NUMBER"
     )
+    for flag in ("--protect", "--guide", "--local"):
+        parser.add_argument(
+            flag,
+            type=float,
+            nargs=4,
+            metavar=("X", "Y", "Z", "R"),
+            action="append",
+            default=[],
+        )
     parser.add_argument(
-        "--protect",
-        type=float,
-        nargs=4,
-        metavar=("X", "Y", "Z", "R"),
-        action="append",
-        default=[],
+        "--portrait",
+        action="store_true",
+        help="Find eye, nose and mouth guides on an upright frontal sculpt facing -Y",
+    )
+    parser.add_argument(
+        "--symmetry",
+        choices=["X", "Y", "Z"],
+        help="Require reflection about the local origin",
     )
     parser.add_argument("--quad-seed", type=int, default=0)
-    parser.add_argument("--feature-factor", type=float, default=10.0)
+    parser.add_argument("--feature-factor", type=float)
     parser.add_argument("--max-distance", type=float)
     parser.add_argument("--max-mask-error", type=float)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
@@ -59,12 +90,38 @@ def options():
         raise ValueError("Run in background on one trusted FBX or OBJ")
     if args.max_tris is not None and args.max_tris < 1:
         raise ValueError("Positive --max-tris required")
-    if any(not all(map(math.isfinite, zone)) or zone[3] <= 0 for zone in args.protect):
-        raise ValueError("Invalid --protect sphere")
-    if not 0 <= args.quad_seed <= 1000000 or (args.quad_seed and args.mode != "quad"):
+    args.mode = args.mode or ("adaptive" if args.portrait else "game")
+    args.labels = []
+    for flag in ("protect", "guide", "local"):
+        if any(
+            not all(map(math.isfinite, zone)) or zone[3] <= 0
+            for zone in getattr(args, flag)
+        ):
+            raise ValueError(f"Invalid --{flag} sphere")
+    if args.portrait and (
+        args.protect or args.guide or args.local or args.symmetry or args.mode == "quad"
+    ):
         raise ValueError(
-            "--quad-seed requires quad mode and a seed between 0 and 1000000"
+            "--portrait needs a single front-facing mesh without manual regions or symmetry. Use guided for quads."
         )
+    if args.mode == "guided" and not (args.guide or args.portrait):
+        raise ValueError("Guided mode requires --guide or --portrait")
+    if args.guide and args.mode != "guided":
+        raise ValueError("--guide requires guided mode")
+    if args.symmetry and (args.protect or args.local):
+        raise ValueError("--symmetry cannot be combined with regional edits")
+    if args.mode in ("quad", "guided") and (
+        args.feature_factor is not None or args.protect or args.local or args.symmetry
+    ):
+        raise ValueError("Quad mode does not accept edge collapse options")
+    if not 0 <= args.quad_seed <= 1000000 or (
+        args.quad_seed and args.mode not in ("quad", "guided")
+    ):
+        raise ValueError(
+            "--quad-seed requires quad or guided mode and a seed between 0 and 1000000"
+        )
+    if args.feature_factor is None:
+        args.feature_factor = 0.0001 if args.mode == "adaptive" else 10.0
     if not 0 <= args.feature_factor <= 1000:
         raise ValueError("--feature-factor must be between 0 and 1000")
     if args.max_distance is not None and not (0 <= args.max_distance < math.inf):
@@ -93,76 +150,9 @@ def load(path):
     return meshes
 
 
-def write_report(args, data):
-    out = args.out
-    (out / "report.json").write_text(
-        json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf8"
-    )
-    rows = [
-        f"# {args.source.name} · {data['status']}",
-        "",
-        f"Blender {bpy.app.version_string} · 输入 {data['before']} 三角面",
-        "",
-    ]
-    if not args.analyze:
-        rows += [
-            f"上限 {args.max_tris} · FBX 回读 {data['after']} · 采用第 {data['selected']} 轮",
-            "",
-            "|零件|方法|输入|分配|实际|双向采样最大距离|",
-            "|---|---|---:|---:|---:|---:|",
-        ]
-        for key, v in data["parts"].items():
-            rows.append(
-                f"|{key}|{v['method']}|{data['source'][key]['triangles']}|{v['allocation']}|{v['triangles']}|{v['distance']['max']:.6g}|"
-            )
-        rows += [
-            "",
-            "## 四视图",
-            "",
-            "从上至下为正、右、顶、斜视。左为源模型，中为回读低模，右侧红色表示缺失，青色表示多出。",
-            "",
-            "![对照](compare.png)",
-            "",
-            "![可见线框](wire.png)",
-            "",
-            "热图显示低模可见表面到整件源模型的距离。蓝色为零，黄色为包围盒对角线的 0.5%，红色为 1% 及以上。",
-            "",
-            "![偏差](heat.png)",
-            "",
-        ]
-        rows.extend(
-            f"- {v['name']} 轮廓差异 {v['mask_error']:.3%}" for v in data["views"]
-        )
-        rows += [
-            "",
-            "自动检查通过的候选仍需按实际镜头人工复核。距离使用 Blender 场景单位。仅筛查单件内不共享顶点的三角面相交，超过 5 万三角面时跳过此项。未验证贴图、绑定、烘焙或引擎表现。",
-        ]
-    else:
-        rows += [
-            f"- {k} · 建议 {v['suggested_method']} · {v['triangles']} 三角面 · {v['components']} 个连通部分 · {v['boundary_edges']} 条边界边"
-            for k, v in data["source"].items()
-        ]
-        rows += ["", "![输入四视图](source.png)"]
-    if args.mode == "quad" and not args.analyze:
-        part = next(iter(data["parts"].values()))
-        rows += [
-            "",
-            f"QuadriFlow 静态重建 · {part['quads']} 个四边面。未保留原 UV 和材质，不代表动画布线通过。",
-        ]
-    rows += ["", "## 待复核项", ""] + [
-        f"- {s}" for s in data["issues"] or ["没有触发已配置的自动检查项。"]
-    ]
-    (out / "report.md").write_text("\n".join(rows) + "\n", encoding="utf8")
-    print(
-        "RETOPO_RESULT "
-        + json.dumps({"status": data["status"], "report": str(out / "report.json")}),
-        flush=True,
-    )
-
-
 def plan(args, source, stats):
     sizes = {k: v["triangles"] for k, v in stats.items()}
-    if args.protect and (
+    if (args.protect or args.local or args.symmetry) and (
         len(source) != 1
         or args.rings
         or args.lock
@@ -171,9 +161,16 @@ def plan(args, source, stats):
         or args.max_tris >= sum(sizes.values())
     ):
         raise ValueError(
-            "--protect requires single-object edge collapse with a reduced budget"
+            "Protection, local editing or symmetry requires single-object edge collapse with a reduced budget"
         )
-    if args.mode == "quad":
+    if (
+        args.symmetry
+        and not symmetry_check(next(iter(source.values())), args.symmetry)["verified"]
+    ):
+        raise ValueError(
+            "Input lacks the requested local-axis symmetry in positions or faces"
+        )
+    if args.mode in ("quad", "guided"):
         if (
             len(source) != 1
             or args.rings
@@ -197,6 +194,10 @@ def plan(args, source, stats):
             )
         ):
             raise ValueError("Quad mode requires a closed, connected, clean surface")
+        if args.mode == "guided":
+            if args.max_tris > 50000:
+                raise ValueError("Guided mode supports at most 50,000 output triangles")
+            focus_vertices(next(iter(source.values())), args.guide)
         if not 12 <= args.max_tris < item["triangles"]:
             raise ValueError(
                 "Quad budget must allow at least six faces and reduce the input"
@@ -261,33 +262,91 @@ def defects(key, src, dst, args):
     return issues
 
 
-def build(args, source, stats, targets, layouts, refine, attempt):
+def verify_constraints(args, key, source, obj, part):
+    issues = []
+    if args.protect:
+        part["protected"] = check_focus(source, obj, args.protect)
+        if part["protected"]["missing"]:
+            issues.append(f"{key}: protected positions missing")
+    if args.local:
+        part["exterior"] = exterior_check(source, obj, args.local)
+        if not part["exterior"]["verified"]:
+            issues.append(
+                f"{key}: exterior positions, face loops, material indices or UVs changed"
+            )
+    if args.symmetry:
+        part["symmetry"] = symmetry_check(obj, args.symmetry)
+        if not part["symmetry"]["verified"]:
+            issues.append(f"{key}: symmetry check failed")
+    if args.mode in ("quad", "guided"):
+        if part["quads"] * 2 != part["triangles"]:
+            issues.append(f"{key}: non-quad faces")
+        part.update(quad_quality(obj))
+        if part["folded_quads"]:
+            issues.append(f"{key}: folded quad corners = {part['folded_quads']}")
+    if args.mode == "guided":
+        bands = part["bands"]
+        part["guide_error"] = guide_error(source, obj, args.guide)
+        part["bands_verified"] = bands_verified(obj, bands)
+        part["missing_guides"] = sorted(
+            set(range(len(args.guide))) - {row["guide"] for row in bands}
+        )
+        if not part["bands_verified"] or part["missing_guides"]:
+            issues.append(f"{key}: incomplete or invalid guide bands")
+    return issues
+
+
+def trial_settings(args, attempt):
+    scale = (1.0, 0.2, 5.0)[attempt - 1] if args.mode == "adaptive" else 1.0
+    return {
+        "symmetry_retry": attempt - 1 if args.symmetry else 0,
+        "quad_seed": args.quad_seed + attempt - 1
+        if args.mode in ("quad", "guided")
+        else None,
+        "guide_strength": (1.0, 1.6, 0.65)[attempt - 1]
+        if args.mode == "guided"
+        else None,
+        "feature_factor": min(1000.0, args.feature_factor * scale),
+    }
+
+
+def quality_loss(stats, parts):
+    """Lower is better. Normalize distances by each original bounding diagonal."""
+    losses = []
+    for key, part in parts.items():
+        diagonal = max(1.0e-10, math.hypot(*stats[key]["dimensions"]))
+        d = part["distance"]
+        guide = part.get("guide_error", {}).get("p95", 0)
+        thin = part["thin_triangles"] / part["triangles"]
+        losses.append((d["p95"] + 0.2 * d["max"] + guide) / diagonal + 0.02 * thin)
+    return max(losses)
+
+
+def build(args, source, stats, targets, layouts, refine, trial):
     meshes, parts, issues = {}, {}, []
     for key, original in source.items():
         tmp = original.copy()
         tmp.data = original.data.copy()
         bpy.context.scene.collection.objects.link(tmp)
         meshes[key] = tmp
+        metadata = {}
         method = "locked" if key in args.lock else "unchanged"
         if method != "locked" and targets[key] < stats[key]["triangles"]:
-            if args.mode == "quad":
-                method = "quadriflow"
-                bpy.ops.object.select_all(action="DESELECT")
-                tmp.select_set(True)
-                bpy.context.view_layer.objects.active = tmp
-                result = bpy.ops.object.quadriflow_remesh(
-                    use_mesh_symmetry=False,
-                    target_faces=targets[key] // 2,
-                    seed=args.quad_seed + attempt - 1,
-                    preserve_attributes=False,
-                )
-                if (
-                    "FINISHED" not in result
-                    or not tmp.data.polygons
-                    or any(len(f.vertices) != 4 for f in tmp.data.polygons)
-                ):
-                    raise RuntimeError("QuadriFlow failed to produce an all-quad mesh")
-                tmp.data.materials.clear()
+            if args.mode in ("quad", "guided"):
+                method = "guided" if args.guide else "quadriflow"
+                try:
+                    metadata = quadriflow(
+                        original,
+                        tmp,
+                        targets[key],
+                        trial["quad_seed"],
+                        args.guide,
+                        trial["guide_strength"],
+                        args.labels,
+                    )
+                except RemeshFailure:
+                    discard(meshes)
+                    raise
             elif key in layouts:
                 method = "rings"
                 old = tmp.data
@@ -295,7 +354,7 @@ def build(args, source, stats, targets, layouts, refine, attempt):
                 bpy.data.meshes.remove(old)
             else:
                 planar = (
-                    not args.protect
+                    not (args.protect or args.local or args.symmetry)
                     and args.mode == "game"
                     and stats[key]["flat_fraction"] > 0.15
                 )
@@ -305,14 +364,28 @@ def build(args, source, stats, targets, layouts, refine, attempt):
                     targets[key],
                     planar,
                     refine.get(key, []),
-                    args.feature_factor,
+                    trial["feature_factor"],
                     args.protect,
+                    exterior(original, args.local)[2] if args.local else (),
+                    args.symmetry,
                 )
+                if args.local:
+                    restore_exterior(original, tmp, args.local)
+                    method = "local-collapse"
+                if (
+                    args.symmetry
+                    and trial["symmetry_retry"]
+                    and not symmetry_check(tmp, args.symmetry)["verified"]
+                ):
+                    rebuild_symmetry(tmp, args.symmetry, trial["symmetry_retry"] == 2)
+                    method = "collapse+mirror"
         bpy.context.view_layer.update()
         part = topology(tmp)
         part.update(
             method=method, allocation=targets[key], distance=distance(original, tmp)
         )
+        part.update(metadata)
+        issues.extend(verify_constraints(args, key, original, tmp, part))
         parts[key] = part
         issues.extend(defects(key, stats[key], part, args))
     return meshes, parts, issues
@@ -334,9 +407,16 @@ def choose(args, source, data):
     refine = {}
     for attempt in range(1, 3 if args.mode == "fast" else 4):
         targets = distribute(budget, sizes, weights, floors)
-        meshes, parts, issues = build(
-            args, source, stats, targets, layouts, refine, attempt
-        )
+        trial = trial_settings(args, attempt)
+        try:
+            meshes, parts, issues = build(
+                args, source, stats, targets, layouts, refine, trial
+            )
+        except RemeshFailure as exc:
+            data["attempts"].append(
+                {"round": attempt, **trial, "issues": [str(exc)], "targets": targets}
+            )
+            continue
         total = sum(x["triangles"] for x in parts.values())
         if total > args.max_tris:
             issues.append("triangle budget exceeded")
@@ -351,20 +431,39 @@ def choose(args, source, data):
             mask_error = max(v["mask_error"] for v in views)
             if mask_error > args.max_mask_error:
                 issues.append("silhouette check failed")
+        loss = quality_loss(stats, parts)
+        bands = sum(len(p.get("bands", [])) for p in parts.values())
+        grids = sum(
+            row["kind"] == "frontal_grid"
+            for p in parts.values()
+            for row in p.get("bands", [])
+        )
+        compare = args.mode in ("adaptive", "guided")
         score = (
             total > args.max_tris,
             len(issues),
+            -bands,
+            -grids,
             mask_error if mask_error is not None else 0,
             max_dist if args.max_distance is not None else 0,
-            max(errors.values()),
+            loss if compare else max(errors.values()),
             sum(errors.values()),
         )
         data["attempts"].append(
             {
                 "round": attempt,
-                "quad_seed": args.quad_seed + attempt - 1
-                if args.mode == "quad"
-                else None,
+                **trial,
+                "quality_loss": loss,
+                "band_count": bands,
+                "grid_count": grids,
+                "folded_quads": sum(p.get("folded_quads", 0) for p in parts.values()),
+                "warped_quads": sum(p.get("warped_quads", 0) for p in parts.values()),
+                "max_p95": max(p["distance"]["p95"] for p in parts.values()),
+                "thin_triangles": sum(p["thin_triangles"] for p in parts.values()),
+                "guide_p95": max(
+                    (p.get("guide_error", {}).get("p95", 0) for p in parts.values()),
+                    default=0,
+                ),
                 "targets": targets,
                 "triangles": total,
                 "relative_errors": errors,
@@ -380,8 +479,11 @@ def choose(args, source, data):
             best = score, meshes, parts, attempt
         else:
             discard(meshes)
-        if not issues or attempt == 3:
+        if (not issues and not compare) or attempt == 3:
             break
+        if compare:
+            # Try different density/crease settings independently at the same budget.
+            continue
         if total > args.max_tris:
             budget = max(
                 sum(floors.values()), budget - (total - args.max_tris) - len(parts)
@@ -402,7 +504,10 @@ def choose(args, source, data):
                 weights[k] *= 1 + e / max(1e-12, max(errors.values()))
                 if any(i.startswith(k + ":") for i in issues):
                     weights[k] *= 1.5
+    if best is None:
+        raise RuntimeError("All remesh attempts failed: " + str(data["attempts"]))
     _, objects, parts, data["selected"] = best
+    data["feature_factor"] = data["attempts"][data["selected"] - 1]["feature_factor"]
     return objects, parts
 
 
@@ -448,7 +553,21 @@ def main():
     for k, v in stats.items():
         v["suggested_method"] = recommend(source[k], v)
     issues = ["Rig or animation detected"] if rig else []
+    detection = None
+    if args.portrait:
+        if len(source) != 1:
+            raise ValueError("--portrait requires one mesh")
+        detection, projection = portrait(next(iter(source.values())))
+        args.labels = detection["labels"]
+        if args.mode == "guided":
+            args.guide = detection["spheres"]
+        else:
+            args.protect = detection["spheres"]
     data = {
+        "portrait": detection,
+        "guide_spheres": args.guide,
+        "local_spheres": args.local,
+        "symmetry_axis": args.symmetry,
         "status": "analysis",
         "file": args.source.name,
         "source": stats,
@@ -457,21 +576,45 @@ def main():
         "attempts": [],
         "blender": bpy.app.version_string,
         "mode": args.mode,
+        "base_feature_factor": args.feature_factor,
         "feature_factor": args.feature_factor,
         "protection_spheres": args.protect,
         "limit": args.max_tris,
         "max_distance": args.max_distance,
         "max_mask_error": args.max_mask_error,
     }
+    if args.analyze and (args.local or args.protect or args.guide or args.symmetry):
+        if len(source) != 1:
+            raise ValueError("Region and symmetry checks require one object")
+        obj = next(iter(source.values()))
+        if args.local:
+            _, faces, frozen = exterior(obj, args.local)
+            data["local_plan"] = {
+                "fixed_vertices": len(frozen),
+                "fixed_faces": len(faces),
+            }
+        if args.protect or args.guide:
+            data["region_vertices"] = len(
+                focus_vertices(obj, args.protect or args.guide)
+            )
+        if args.symmetry:
+            data["symmetry"] = symmetry_check(obj, args.symmetry)
+            if not data["symmetry"]["verified"]:
+                issues.append("Input lacks the requested local-axis symmetry")
+    if not args.analyze:
+        objects, parts = choose(args, source, data)
+    args.out.mkdir(parents=True)
+    if detection:
+        draw_guides(args.out / "guides.png", detection, projection)
     if args.analyze:
-        args.out.mkdir(parents=True)
         sheets(source.values(), None, args.out)
+        if args.viewer:
+            write_viewer(args.out, source, None, data)
         write_report(args, data)
         return
-    objects, parts = choose(args, source, data)
-    args.out.mkdir(parents=True)
     # Snapshot evaluated world positions before flattening parents and serializing.
     vertices = {k: world(o) for k, o in objects.items()}
+    loops = {k: [p.vertices[:] for p in o.data.polygons] for k, o in objects.items()}
     export(args, objects)
     low = load(args.out / "low.fbx")
     if set(low) != set(parts):
@@ -513,6 +656,10 @@ def main():
                 "boundary_loops",
             )
         ) and all((a - b).length <= eps for a, b in zip(vertices[k], world(o)))
+        actual["roundtrip_faces"] = len(loops[k]) == len(o.data.polygons) and all(
+            a == b.vertices[:] for a, b in zip(loops[k], o.data.polygons)
+        )
+        actual["roundtrip_geometry"] &= actual["roundtrip_faces"]
         if not actual["roundtrip_geometry"]:
             check = False
             issues.append(f"{k}: geometry changed during roundtrip")
@@ -521,12 +668,13 @@ def main():
             method=parts[k]["method"],
             allocation=parts[k]["allocation"],
         )
-        if args.protect:
-            actual["protected"] = check_focus(source[k], o, args.protect)
-            if actual["protected"]["missing"]:
-                issues.append(f"{k}: protected positions missing")
-        if args.mode == "quad" and actual["quads"] * 2 != actual["triangles"]:
-            issues.append(f"{k}: non-quad faces on readback")
+        if args.mode == "quad":
+            actual["folded_before_repair"] = parts[k]["folded_before_repair"]
+        if args.mode == "guided":
+            actual.update(
+                bands=parts[k]["bands"], base_quad_target=parts[k]["base_quad_target"]
+            )
+        issues.extend(verify_constraints(args, k, source[k], o, actual))
         if k in args.lock:
             actual["lock_verified"] = lock_matches(source[k], o)
             if not actual["lock_verified"]:
@@ -550,6 +698,8 @@ def main():
         roundtrip_ok=check,
         status="review" if issues else "candidate",
     )
+    if args.viewer:
+        write_viewer(args.out, source, low, data)
     write_report(args, data)
 
 

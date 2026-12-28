@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>静态网格检查 · GameArt Retopo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d1216;
+        --ink: #f2ede1;
+        --mut: #9daeb3;
+        --gold: #dcb889;
+        --line: #29343a;
+        --blue: #8ed7d0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.6 "PingFang SC",
+          "Microsoft YaHei",
+          "Noto Sans CJK SC",
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      main {
+        max-width: 1760px;
+        width: 94%;
+        margin: auto;
+        padding: 20px 0 26px;
+      }
+      header,
+      .bar,
+      .strip,
+      .meta,
+      footer,
+      .opts,
+      .switch,
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header,
+      .bar,
+      .strip,
+      footer,
+      .meta {
+        justify-content: space-between;
+      }
+      header {
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font: bold 13px/1.5 Arial;
+        letter-spacing: 2.3px;
+      }
+      .brand svg {
+        width: 31px;
+        stroke: var(--gold);
+        fill: none;
+        stroke-width: 1.1;
+      }
+      a {
+        color: var(--mut);
+        text-decoration: none;
+      }
+      a:hover {
+        color: var(--gold);
+      }
+      header a {
+        font-size: 13px;
+      }
+      h1 {
+        font:
+          600 clamp(24px, 2.2vw, 42px) / 1.3 "Noto Serif CJK SC",
+          "Songti SC",
+          serif;
+        margin: 0;
+        letter-spacing: 0.04em;
+      }
+      .bar {
+        padding: 21px 0 18px;
+      }
+      .switch {
+        gap: 4px;
+        padding: 4px;
+        border-radius: 10px;
+        border: 1px solid #364046;
+        background: #10171c;
+      }
+      button {
+        border: 0;
+        background: transparent;
+        border-radius: 6px;
+        color: #b7c4c8;
+        cursor: pointer;
+        font: inherit;
+        font-size: 14px;
+        padding: 7px 15px;
+      }
+      button:hover {
+        background: #253038;
+        color: white;
+      }
+      button[aria-pressed="true"] {
+        background: var(--gold);
+        color: #1c1b17;
+        font-weight: 600;
+      }
+      .opts button[aria-pressed="true"] {
+        background: #284649;
+        color: #b3e5de;
+      }
+      small,
+      .cap {
+        font:
+          12px/1.4 "DejaVu Sans Mono",
+          monospace;
+        letter-spacing: 1.3px;
+        color: var(--gold);
+      }
+      .frame {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        background: radial-gradient(ellipse at 50% 45%, #263139 0%, #171f25 48%, #10171c 90%);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      figure {
+        min-width: 0;
+        margin: 0;
+        position: relative;
+        background: radial-gradient(ellipse at center, #3a494d44, transparent 68%);
+      }
+      figure + figure {
+        border-left: 1px solid #354046;
+      }
+      figcaption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 18px 6% 0;
+        font-size: 16px;
+      }
+      figcaption span {
+        font-size: 14px;
+        color: #c5cfd0;
+        font-variant-numeric: tabular-nums;
+      }
+      figure:last-child b {
+        color: var(--blue);
+      }
+      .pad {
+        padding: 5px 0 14px;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+      }
+      canvas:active {
+        cursor: grabbing;
+      }
+      .strip {
+        padding: 14px 0 18px;
+        border-bottom: 1px solid var(--line);
+      }
+      .strip span {
+        font-size: 13px;
+        color: var(--mut);
+      }
+      .row {
+        gap: 6px;
+      }
+      .row button {
+        border: 1px solid #32434a;
+        padding: 5px 13px;
+        min-width: 38px;
+      }
+      .meta {
+        padding: 16px 0 10px;
+        gap: 18px;
+      }
+      .measure {
+        display: flex;
+        gap: clamp(24px, 3vw, 55px);
+      }
+      .measure b {
+        font:
+          500 clamp(22px, 2.1vw, 34px) / 1.3 "DejaVu Sans",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        display: block;
+        color: #e9d1ad;
+      }
+      .measure div:nth-child(2) b {
+        color: var(--blue);
+      }
+      .measure span {
+        font-size: 13px;
+        color: var(--mut);
+      }
+      p {
+        margin: 0;
+        max-width: 54%;
+        font-size: 14px;
+        color: #c5cfd0;
+        line-height: 1.85;
+      }
+      footer {
+        margin-top: 10px;
+        color: #87999e;
+        font-size: 12px;
+      }
+      @media (max-width: 1020px) {
+        p {
+          max-width: none;
+        }
+        .opts,
+        .bar {
+          gap: 8px;
+        }
+        button {
+          font-size: 13px;
+          padding: 6px 10px;
+        }
+        .brand {
+          letter-spacing: 1.5px;
+        }
+        .bar {
+          padding: 15px 0;
+        }
+        figcaption {
+          flex-wrap: wrap;
+          font-size: 14px;
+          padding-top: 12px;
+        }
+        figcaption span {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 720px) {
+        main {
+          padding-top: 12px;
+        }
+        .frame {
+          grid-template-columns: 1fr 1fr;
+        }
+        .frame figure:last-child {
+          grid-column: span 2;
+          border-top: 1px solid var(--line);
+          border-left: 0;
+        }
+        .frame figure:last-child canvas {
+          max-width: 305px;
+          margin: auto;
+        }
+        .brand {
+          font-size: 10px;
+          gap: 7px;
+        }
+        .brand svg {
+          width: 24px;
+        }
+        .opts {
+          width: 100%;
+        }
+        .opts .switch {
+          width: 100%;
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .measure {
+          gap: 16px;
+          justify-content: space-between;
+          width: 100%;
+        }
+        .measure span {
+          font-size: 11px;
+        }
+        .measure b {
+          font-size: 19px;
+        }
+        figcaption {
+          gap: 3px;
+          align-items: flex-start;
+        }
+        .row button {
+          padding: 5px 9px;
+        }
+        .row {
+          gap: 4px;
+        }
+        header a {
+          font-size: 11px;
+        }
+        .pad {
+          padding-bottom: 7px;
+        }
+        .strip {
+          gap: 8px;
+        }
+        footer {
+          gap: 4px;
+        }
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #status {
+        font-size: 14px;
+        color: var(--blue);
+      }
+      #status.alert,
+      #note.alert {
+        color: #ffae88;
+      }
+      h1 {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      .bar {
+        gap: 16px;
+      }
+      .frame.single {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      button:focus-visible,
+      canvas:focus-visible {
+        outline: 2px solid var(--blue);
+      }
+      #mark[aria-pressed="true"] {
+        background: #543b21;
+        color: #ffd397;
+      }
+      #note {
+        overflow-wrap: anywhere;
+      }
+      figure:last-child b {
+        color: var(--blue);
+      }
+      @media (max-width: 720px) {
+        .frame.single {
+          grid-template-columns: 1fr;
+        }
+        .frame.single figure:last-child {
+          grid-column: span 1;
+        }
+        .strip,
+        .row {
+          justify-content: center;
+        }
+        .strip span {
+          font-size: 11px;
+        }
+        .measure span {
+          font-size: 11px;
+        }
+        .measure b {
+          font-size: 18px;
+        }
+        .measure {
+          gap: 9px;
+        }
+        #status {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 32 34">
+            <path
+              d="M16 1 30 9 30 25 16 33 2 25 2 9Z M2 9 16 17 30 9M16 33V17L16 1M2 25 16 17 30 25M2 9 16 33 30 9"
+            /></svg
+          >GAMEART &nbsp; / &nbsp; RETOPO
+        </div>
+        <span id="status"></span>
+      </header>
+      <div class="bar">
+        <h1 id="asset"></h1>
+        <div class="switch" id="views">
+          <button value="iso">斜视</button><button value="front">正面</button
+          ><button value="side">侧面</button><button value="top">顶视</button
+          ><button value="detail" id="detail">局部特写</button>
+        </div>
+      </div>
+      <section class="frame" aria-label="同步旋转网格">
+        <figure>
+          <figcaption><b>输入模型</b><span id="input"></span></figcaption>
+          <div class="pad"><canvas aria-label="输入模型"></canvas></div>
+        </figure>
+        <figure id="lowPane">
+          <figcaption><b>回读低模</b><span id="output"></span></figcaption>
+          <div class="pad"><canvas aria-label="回读低模"></canvas></div>
+        </figure>
+        <figure>
+          <figcaption><b id="wireTitle">低模线框</b><span id="edges"></span></figcaption>
+          <div class="pad"><canvas aria-label="实际网格边"></canvas></div>
+        </figure>
+      </section>
+      <div class="strip">
+        <div class="row">
+          <button id="reset">复位</button><button id="less" aria-label="缩小">−</button
+          ><button id="more" aria-label="放大">＋</button
+          ><button id="flat" aria-pressed="false">平面着色</button
+          ><button id="mark" aria-pressed="true">高亮标记</button>
+        </div>
+        <span>拖动旋转 · 滚轮或双指缩放 · 按住 Shift 拖动平移</span>
+      </div>
+      <div class="meta">
+        <div class="measure" id="metrics">
+          <div><b id="saved"></b><span>三角面减少</span></div>
+          <div><b id="mask"></b><span>最大轮廓差异</span></div>
+          <div><b id="distance"></b><span>最大 P95 · 场景单位</span></div>
+        </div>
+        <p id="note"></p>
+      </div>
+      <footer>
+        <span>本页内嵌网格几何，无外部依赖。请按资产授权范围保存和分享。</span>
+        <span
+          >预览使用统一着色，不显示原贴图。测量值取自固定视图和表面采样。详见同目录
+          report.md。</span
+        >
+      </footer>
+    </main>
+    <script id="payload" type="application/json">
+      __DATA__
+    </script>
+    <script>
+      __ENGINE__;
+      const $ = (s) => document.querySelector(s);
+      const job = JSON.parse($("#payload").textContent);
+      const meshes = job.meshes.map((data) => {
+        const s = atob(data),
+          bytes = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+        return decodeMesh(bytes.buffer);
+      });
+      $("#payload").remove();
+      delete job.meshes;
+      const [high, low] = meshes;
+      const n = (x) => x.toLocaleString("en-US");
+      const views = [...document.querySelectorAll("canvas")];
+      let yaw = 0.35,
+        elev = 0.06,
+        zoom = 0.92,
+        panX = 0,
+        panY = 0,
+        flat = false,
+        mark = true,
+        scheduled = false,
+        timer;
+      $("#asset").textContent = job.file;
+      $("#status").textContent = {
+        candidate: "通过已配置检查的候选",
+        review: "待复核",
+        analysis: "源模型分析",
+      }[job.status];
+      $("#input").textContent = n(high.nt) + " tris";
+      $("#mark").hidden = !job.marked;
+      $("#detail").hidden = !job.zones.length;
+      if (low) {
+        $("#output").textContent = n(low.nt) + " tris";
+        $("#edges").textContent =
+          job.quads * 2 === low.nt ? n(job.quads) + " 四边面" : "真实网格边";
+        $("#mask").textContent = (100 * job.maxMask).toFixed(3) + "%";
+        $("#saved").textContent = ((1 - low.nt / high.nt) * 100).toFixed(1) + "%";
+        $("#distance").textContent = job.maxP95.toPrecision(3);
+        $("#note").textContent =
+          "上限 " +
+          n(job.limit) +
+          " tris。" +
+          (job.marked
+            ? job.mode === "guided"
+              ? "金色标出已核对的闭合环线。"
+              : "金色标出保护顶点之间的边。"
+            : "") +
+          "请按实际镜头检查细节。";
+      } else {
+        $(".frame").classList.add("single");
+        $("#lowPane").hidden = $("#metrics").hidden = true;
+        $("#wireTitle").textContent = "输入线框";
+        $("#note").textContent = "仅分析了输入模型。请核对轮廓、开口和需保留的结构。";
+      }
+      if (job.issues.length) {
+        $("#note").textContent = job.issues.join(" · ");
+        $("#status").classList.add("alert");
+        $("#note").classList.add("alert");
+      }
+      function draw(quick = false) {
+        for (let i = 0; i < views.length; i++) {
+          if (!low && i === 1) continue;
+          const c = views[i];
+          const w = Math.round(c.clientWidth * (quick ? 0.72 : Math.max(devicePixelRatio, 1.7)));
+          const size = Math.max(180, Math.min(quick ? 265 : 1080, w));
+          const pixels = drawObject(i && low ? low : high, size, size, {
+            yaw,
+            elev,
+            zoom,
+            panX,
+            panY,
+            flat,
+            wire: i === 2,
+            highlight: mark && i === 2,
+            line: Math.max(0.46, size * 0.00072),
+            aa: 1,
+          });
+          c.width = c.height = size;
+          c.getContext("2d").putImageData(new ImageData(pixels, size, size), 0, 0);
+        }
+      }
+      function pressed(value) {
+        for (const button of document.querySelectorAll("#views button"))
+          button.setAttribute("aria-pressed", String(button.value === value));
+        $("#flat").setAttribute("aria-pressed", String(flat));
+        $("#mark").setAttribute("aria-pressed", String(mark));
+      }
+      function choose(view) {
+        zoom = 0.92;
+        panX = panY = elev = yaw = 0;
+        if (view === "iso") {
+          yaw = 0.35;
+          elev = 0.06;
+        }
+        if (view === "side") yaw = Math.PI / 2;
+        if (view === "top") elev = Math.PI / 2;
+        if (view === "detail") {
+          const bounds = (k) => [
+            Math.min(...job.zones.map((z) => z[k] - z[3])),
+            Math.max(...job.zones.map((z) => z[k] + z[3])),
+          ];
+          const [x0, x1] = bounds(0),
+            [z0, z1] = bounds(2);
+          zoom = Math.max(0.55, Math.min(9, 0.76 / Math.max(x1 - x0, z1 - z0)));
+          panX = (-zoom * (x0 + x1)) / 2;
+          panY = (zoom * (z0 + z1)) / 2;
+        }
+        pressed(view);
+        draw();
+      }
+      function motion() {
+        if (!scheduled) {
+          scheduled = true;
+          requestAnimationFrame(() => {
+            scheduled = false;
+            draw(true);
+          });
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => draw(), 170);
+      }
+      function scaleBy(factor) {
+        const next = Math.max(0.42, Math.min(10, zoom * factor));
+        panX *= next / zoom;
+        panY *= next / zoom;
+        zoom = next;
+        motion();
+      }
+      $("#views").onclick = (e) => {
+        if (e.target.value) choose(e.target.value);
+      };
+      $("#reset").onclick = () => {
+        flat = false;
+        mark = true;
+        choose("iso");
+      };
+      $("#flat").onclick = () => {
+        flat = !flat;
+        $("#flat").setAttribute("aria-pressed", String(flat));
+        draw();
+      };
+      $("#mark").onclick = () => {
+        mark = !mark;
+        $("#mark").setAttribute("aria-pressed", String(mark));
+        draw();
+      };
+      $("#more").onclick = () => scaleBy(1.22);
+      $("#less").onclick = () => scaleBy(1 / 1.22);
+      for (const c of views) {
+        const fingers = new Map();
+        const pinch = () => {
+          const [a, b] = fingers.values();
+          return Math.hypot(a[0] - b[0], a[1] - b[1]);
+        };
+        c.onpointerdown = (e) => {
+          c.setPointerCapture(e.pointerId);
+          fingers.set(e.pointerId, [e.clientX, e.clientY]);
+        };
+        c.onpointermove = (e) => {
+          if (!fingers.has(e.pointerId)) return;
+          const [x, y] = fingers.get(e.pointerId),
+            d = fingers.size === 2 ? pinch() : 0;
+          const dx = (e.clientX - x) / c.clientWidth,
+            dy = (e.clientY - y) / c.clientWidth;
+          fingers.set(e.pointerId, [e.clientX, e.clientY]);
+          if (d > 0) {
+            scaleBy(pinch() / d);
+            return;
+          }
+          if (e.shiftKey) {
+            panX += dx;
+            panY += dy;
+          } else {
+            yaw -= (dx * 4) / Math.max(1, zoom);
+            elev = Math.max(-1.57, Math.min(1.57, elev + (dy * 4) / Math.max(1, zoom)));
+            pressed("");
+          }
+          motion();
+        };
+        c.onpointerup =
+          c.onpointercancel =
+          c.onlostpointercapture =
+            (e) => {
+              fingers.delete(e.pointerId);
+            };
+        c.addEventListener(
+          "wheel",
+          (e) => {
+            e.preventDefault();
+            scaleBy(Math.exp(-e.deltaY * 0.001));
+          },
+          { passive: false },
+        );
+      }
+      window.addEventListener("resize", motion);
+      choose("iso");
+    </script>
+  </body>
+</html>

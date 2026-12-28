@@ -1,6 +1,6 @@
 ---
 name: retopo-for-baking
-description: Game art retopology, static FBX/OBJ high-to-low mesh generation with Blender, triangle budgets, UVs and bake checks. 自动拓扑、自动重拓、自动减面。 按具体项目和模型制定低模拓扑（拓补）、高模重拓、现有低模优化、LOD 与三角面预算方案。覆盖第一人称、第三人称、远景、移动端、VR、角色动画、硬表面、场景与风格化资产。按需处理 UV、法线烘焙和跨软件验收，也适用于无高模或无需烘焙的低模制作。
+description: Game art retopology, static FBX/OBJ high-to-low mesh generation with Blender, triangle budgets, UVs and bake checks. 自动拓扑、自动重拓、自动减面、局部返工、五官保护与四边面引导。 按具体项目和模型制定低模拓扑（拓补）、高模重拓、现有低模优化、LOD 与三角面预算方案。覆盖第一人称、第三人称、远景、移动端、VR、角色动画、硬表面、场景与风格化资产。按需处理 UV、法线烘焙和跨软件验收，也适用于无高模或无需烘焙的低模制作。
 ---
 
 # 按项目做低模
@@ -19,9 +19,15 @@ description: Game art retopology, static FBX/OBJ high-to-low mesh generation wit
 
 ## 使用 Blender 自动制作静态低模
 
-遇到 FBX、OBJ 自动拓扑、低模生成、减面、局部零件优化或只做源模型检查时，先读 [自动制作与验收](references/automatic.md)。用 [retopo.py](scripts/retopo.py) 的 `--analyze` 获取零件名、统计与源模型四视图。只要计划时停在分析。制作时用 `--max-tris` 指定整件上限，按需求锁定对象、设置权重、重建规则圆截面。对单件可用 `--protect` 标注局部顶点保护球，按实际模型计算坐标，标明区域选择依据并对照同预算的均衡版。用户需要静态四边面重建且允许丢弃 UV 和材质时，用 `--mode quad` 试做闭合单件，核实眼口等细节。每次使用新目录，保留原始工程。
+遇到 FBX、OBJ 自动拓扑、生成低模、减面、局部返工或只做源模型检查时，先读 [自动制作与验收](references/automatic.md)。用 [retopo.py](scripts/retopo.py) 的 `--analyze` 获取对象名、统计和四视图。只要求计划时停在分析。制作时用 `--max-tris` 指定整件三角面上限，每次使用新目录。
 
-检查回读报告的 `status`、实际三角面和各件误差，打开对比、线框与热图核实。只将 `candidate` 称为通过已配置自动检查的候选。`review` 列出失败项，按问题返工或报告限制。自动流程限静态网格。不可对绑定、表情或需保留逐点对应的模型运行简化，不可将普通边折叠称为动画级重拓。无法运行 Blender 时说明阻碍和未测项。
+- 道具与场景按需锁定对象、设置权重、重建规则圆截面。曲面可用 `--mode adaptive` 比较三轮边折叠，快速预览用 `--mode fast`。
+- 对正面朝世界 −Y、Z 向上的单件头像，先用 `--analyze --portrait` 检查 `guides.png`。确认双眼、鼻和嘴的位置后，`--portrait` 可自动保护这些区域的顶点。定位有误时量取实际坐标，用 `--protect` 代替自动定位，和同预算均衡版比较。
+- 单件只改局部用 `--local`，核对外围面和 UV。确有镜像关系的单件可用 `--symmetry`，检查局部轴、原点和重建后的 UV。
+- 只有允许丢弃原 UV、材质和逐点对应时，才对闭合连通的静态单件试做四边面重建。普通流程用 `--mode quad`。重点部位需环线时用 `--mode guided` 配合 `--portrait` 或手动 `--guide`。核对实际闭合边环，放大复查轮廓、眼口和折痕。
+- 需要交互对照时加 `--viewer`，生成内嵌模型几何的本地 `review.html`。仅在原资产授权范围内分享。打开对比、线框与热图，查看 `report.json` 的实际面数、各件误差和 `issues`。
+
+仅把 `candidate` 称为通过已配置自动检查的候选。`review` 须列出失败项，按问题返工或报告限制。自动流程限静态网格，不能据此承诺动画级布线。不可对绑定、表情或需要逐点对应的模型运行简化。无法运行 Blender 时说明阻碍和未测项。
 
 ## 选制作路线
 

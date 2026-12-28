@@ -80,6 +80,9 @@ def topology(obj):
             "triangles": len(mesh.loop_triangles),
             "vertices": len(mesh.vertices),
             "quads": sum(len(f.verts) == 4 for f in bm.faces),
+            "irregular_valence": sum(len(v.link_edges) != 4 for v in bm.verts)
+            if all(len(f.verts) == 4 for f in bm.faces)
+            else None,
             "ngons": sum(len(f.verts) > 4 for f in bm.faces),
             "components": count,
             "boundary_loops": boundary_count(bm),
@@ -354,7 +357,9 @@ def check_focus(source, low, zones):
     return {"count": len(locked), "missing": missed}
 
 
-def simplify(obj, target, planar, refine, feature_factor, zones):
+def simplify(
+    obj, target, planar, refine, feature_factor, zones, frozen=(), symmetry=None
+):
     """Dissolve flat interiors first. Penalize collapses near creases and borders."""
     if planar:
         bm = bmesh.new()
@@ -394,7 +399,7 @@ def simplify(obj, target, planar, refine, feature_factor, zones):
             for v in obj.data.vertices
             if any((matrix @ v.co - p).length <= radius for p in peaks)
         )
-    protected = focus_vertices(obj, zones)
+    protected = set(focus_vertices(obj, zones)).union(frozen)
     if keep or protected:
         group = obj.vertex_groups.new(name="RetopoFeatures")
         group_name = group.name
@@ -404,6 +409,9 @@ def simplify(obj, target, planar, refine, feature_factor, zones):
             group.add(list(protected), 1.0, "REPLACE")
     mod = obj.modifiers.new("Simplify", "DECIMATE")
     mod.ratio = target / count
+    if symmetry:
+        mod.use_symmetry = True
+        mod.symmetry_axis = symmetry
     if keep or protected:
         mod.vertex_group = group.name
         mod.invert_vertex_group = True
