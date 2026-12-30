@@ -20,7 +20,7 @@ Download the repository ZIP and extract it. Copy the inner [retopo-for-baking](r
 
 > Use $retopo-for-baking to review this creature's jaw during an open-mouth pose. Check teeth, lip loops and UV seams. Report which issues require geometry changes.
 
-## V2 development preview · static mesh generation
+## V2.1 preview · static mesh generation
 
 Use Blender 4.3.2 on trusted FBX or OBJ inputs. Copy the entire skill folder, including `scripts` and `templates`. No extra add-on is required.
 

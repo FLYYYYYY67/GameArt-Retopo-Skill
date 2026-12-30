@@ -34,7 +34,7 @@
 - [分类布线](retopo-for-baking/references/asset-types.md) 涵盖硬表面、有机物、生物、人物和混合资产。
 - [UV 与试烘](retopo-for-baking/references/bake.md) 帮助区分轮廓缺失、投射串面、切线差异和显示问题。
 
-## V2 开发预览 · 自动生成静态低模
+## V2.1 预览版 · 自动生成静态低模
 
 在 Blender 4.3.2 上用可信的静态 FBX、OBJ 测试。无需另装插件。复制整个 Skill，保留 `scripts` 和 `templates`。
 
